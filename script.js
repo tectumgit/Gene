@@ -1,4 +1,4 @@
-// Snatris - Snake + Tetris Hybrid
+// Snatris - Falling Snake Tetris Hybrid
 
 const canvas = document.getElementById('game-canvas');
 const ctx = canvas.getContext('2d');
@@ -9,7 +9,7 @@ const restartBtn = document.getElementById('restart-btn');
 // Game Constants
 const COLS = 10;
 const ROWS = 20;
-let BLOCK_SIZE = 30; // Will be calculated based on screen size
+let BLOCK_SIZE = 30;
 
 // Colors
 const COLOR_BG = '#1e1e1e';
@@ -17,27 +17,25 @@ const COLOR_GRID = '#2a2a2a';
 const COLOR_SNAKE_HEAD = '#00ffcc';
 const COLOR_SNAKE_BODY = '#00cca3';
 const COLOR_FOOD = '#ff3366';
-const COLOR_BLOCK = '#787878'; // Frozen blocks
+const COLOR_BLOCK = '#787878';
 
 // Game State
-let grid = []; // 2D array for tetris-like frozen blocks
-let snake = []; // Array of {x, y} coordinates
+let grid = [];
+let snake = [];
 let dx = 0;
-let dy = 1; // Start moving down
+let dy = 1;
 let food = null;
 let score = 0;
 let gameLoopInterval = null;
 let isGameOver = false;
-let moveInterval = 150; // Milliseconds between moves
+let moveInterval = 150;
 let lastMoveTime = 0;
 
 function init() {
-    // Setup Canvas size based on window
     const container = document.getElementById('game-container');
     const containerWidth = container.clientWidth;
     const containerHeight = container.clientHeight;
 
-    // Calculate block size to fit 10x20 grid
     const maxBlockWidth = Math.floor(containerWidth / COLS);
     const maxBlockHeight = Math.floor(containerHeight / ROWS);
     BLOCK_SIZE = Math.min(maxBlockWidth, maxBlockHeight);
@@ -45,21 +43,12 @@ function init() {
     canvas.width = COLS * BLOCK_SIZE;
     canvas.height = ROWS * BLOCK_SIZE;
 
-    // Reset game variables
     grid = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
-
-    // Start snake in top middle
-    snake = [
-        { x: Math.floor(COLS / 2), y: 2 },
-        { x: Math.floor(COLS / 2), y: 1 },
-        { x: Math.floor(COLS / 2), y: 0 }
-    ];
-    dx = 0;
-    dy = 1;
     score = 0;
     isGameOver = false;
     updateScore();
 
+    spawnNewSnake();
     spawnFood();
 
     gameOverScreen.classList.add('hidden');
@@ -101,43 +90,43 @@ function drawRect(x, y, color, isRounded = false) {
 function spawnFood() {
     let validSpot = false;
     let newFoodX, newFoodY;
-    while (!validSpot) {
+    let attempts = 0;
+
+    while (!validSpot && attempts < 100) {
         newFoodX = Math.floor(Math.random() * COLS);
         newFoodY = Math.floor(Math.random() * ROWS);
 
-        // Check if spot is free
         if (grid[newFoodY][newFoodX] === 0 && !snake.some(segment => segment.x === newFoodX && segment.y === newFoodY)) {
             validSpot = true;
         }
+        attempts++;
     }
-    food = { x: newFoodX, y: newFoodY };
+
+    if (validSpot) {
+        food = { x: newFoodX, y: newFoodY };
+    } else {
+        food = null; // No place for food
+    }
 }
 
-function checkCollision(head) {
-    // Wall collision
-    if (head.x < 0 || head.x >= COLS || head.y >= ROWS) {
-        return true;
-    }
+function spawnNewSnake() {
+    // Start snake at top center, going down
+    snake = [
+        { x: Math.floor(COLS / 2), y: 0 } // Just a head initially or small snake
+    ];
+    dx = 0;
+    dy = 1; // Always falling down
 
-    // Snake self collision (ignoring the very tail as it will move)
-    for (let i = 0; i < snake.length - 1; i++) {
-        if (head.x === snake[i].x && head.y === snake[i].y) {
-            return true;
-        }
+    // Check if spawn location is blocked
+    if (grid[snake[0].y][snake[0].x] !== 0) {
+        gameOver();
     }
-
-    // Frozen block collision
-    if (head.y >= 0 && grid[head.y][head.x] !== 0) {
-        return true;
-    }
-
-    return false;
 }
 
 function freezeSnake() {
     for (let segment of snake) {
         if (segment.y >= 0 && segment.y < ROWS) {
-            grid[segment.y][segment.x] = 1; // 1 represents a frozen block
+            grid[segment.y][segment.x] = 1;
         }
     }
 }
@@ -154,43 +143,17 @@ function checkLines() {
         }
 
         if (isLineFull) {
-            // Remove line
             grid.splice(r, 1);
-            // Add new empty line at top
             grid.unshift(Array(COLS).fill(0));
             linesCleared++;
-            r++; // Check the new row that fell into this position
+            r++;
         }
     }
 
     if (linesCleared > 0) {
         score += linesCleared * 100;
         updateScore();
-        // Speed up slightly
         moveInterval = Math.max(50, moveInterval - 2);
-    }
-}
-
-function checkGameOver() {
-    // If any block in the top row is filled, or snake starts inside a block
-    for (let c = 0; c < COLS; c++) {
-        if (grid[0][c] !== 0) return true;
-    }
-    return false;
-}
-
-function spawnNewSnake() {
-    snake = [
-        { x: Math.floor(COLS / 2), y: 2 },
-        { x: Math.floor(COLS / 2), y: 1 },
-        { x: Math.floor(COLS / 2), y: 0 }
-    ];
-    dx = 0;
-    dy = 1;
-
-    // If spawning inside block, game over immediately
-    if (checkCollision(snake[0])) {
-        gameOver();
     }
 }
 
@@ -203,39 +166,72 @@ function gameOver() {
     gameOverScreen.classList.remove('hidden');
 }
 
+function isCollision(x, y) {
+    // Wall collision (left, right, bottom)
+    if (x < 0 || x >= COLS || y >= ROWS) {
+        return true;
+    }
+
+    // Frozen block collision
+    if (y >= 0 && grid[y][x] !== 0) {
+        return true;
+    }
+
+    // Snake self collision (ignoring tail tip as it moves, unless growing, but we simplify here)
+    for (let i = 0; i < snake.length - 1; i++) {
+        if (x === snake[i].x && y === snake[i].y) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 function update() {
     if (isGameOver) return;
 
-    const head = { x: snake[0].x + dx, y: snake[0].y + dy };
+    let nextX = snake[0].x + dx;
+    let nextY = snake[0].y + dy;
 
-    // Prevent moving backwards (e.g., if going left, can't immediately go right)
-    // Wait, the input handler should handle that, but let's be safe
+    // If moving horizontally and hit a wall/block, we don't freeze, we just stop horizontal movement and force downward movement.
+    // Like in Tetris, you hit a wall, you just stop sliding.
+    if (dx !== 0 && isCollision(nextX, nextY)) {
+        // Can't move horizontally, force gravity (down)
+        dx = 0;
+        dy = 1;
+        nextX = snake[0].x + dx;
+        nextY = snake[0].y + dy;
+    }
 
-    if (checkCollision(head)) {
+    // If still collision moving down (or horizontal hit self/bottom), we freeze
+    if (isCollision(nextX, nextY)) {
         freezeSnake();
         checkLines();
-        if (checkGameOver()) {
-            gameOver();
-        } else {
-            spawnNewSnake();
-        }
+        spawnNewSnake();
         return;
     }
 
+    const head = { x: nextX, y: nextY };
     snake.unshift(head);
 
     // Check food
-    if (head.x === food.x && head.y === food.y) {
+    if (food && head.x === food.x && head.y === food.y) {
         score += 10;
         updateScore();
         spawnFood();
+        // Snake grows, so we don't pop the tail
     } else {
-        snake.pop(); // Remove tail if not eating
+        snake.pop(); // Remove tail
+    }
+
+    // Reset to gravity (down) after horizontal move
+    if (dx !== 0) {
+        dx = 0;
+        dy = 1;
     }
 }
 
 function draw() {
-    // Clear canvas
     ctx.fillStyle = COLOR_BG;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -282,8 +278,19 @@ let touchStartX = 0;
 let touchStartY = 0;
 
 function handleDirection(newDx, newDy) {
-    // Prevent 180-degree turns
-    if (dx === -newDx && dy === -newDy && snake.length > 1) return;
+    // Only allow Left, Right, Down (speed up fall). No Up.
+    // Also, don't allow reversing if snake is length > 1
+    if (newDy === -1) return; // Disallow Up entirely
+
+    // If moving left/right, and snake is long, ensure we don't turn into our neck
+    if (snake.length > 1) {
+        let neck = snake[1];
+        let head = snake[0];
+        if (head.x + newDx === neck.x && head.y + newDy === neck.y) {
+            return;
+        }
+    }
+
     dx = newDx;
     dy = newDy;
 }
@@ -291,15 +298,10 @@ function handleDirection(newDx, newDy) {
 document.addEventListener('keydown', (e) => {
     if (isGameOver) return;
     switch(e.key) {
-        case 'ArrowUp':
-        case 'w':
-        case 'W':
-            handleDirection(0, -1);
-            break;
         case 'ArrowDown':
         case 's':
         case 'S':
-            handleDirection(0, 1);
+            handleDirection(0, 1); // Speed up fall
             break;
         case 'ArrowLeft':
         case 'a':
@@ -330,7 +332,7 @@ document.addEventListener('touchend', (e) => {
 
     if (Math.abs(deltaX) > Math.abs(deltaY)) {
         // Horizontal swipe
-        if (Math.abs(deltaX) > 30) { // Threshold
+        if (Math.abs(deltaX) > 30) {
             if (deltaX > 0) {
                 handleDirection(1, 0); // Right
             } else {
@@ -342,8 +344,6 @@ document.addEventListener('touchend', (e) => {
         if (Math.abs(deltaY) > 30) {
             if (deltaY > 0) {
                 handleDirection(0, 1); // Down
-            } else {
-                handleDirection(0, -1); // Up
             }
         }
     }
@@ -351,9 +351,7 @@ document.addEventListener('touchend', (e) => {
 
 restartBtn.addEventListener('click', init);
 
-// Start game
 window.addEventListener('resize', () => {
-    // Could re-calculate block size on resize, but simple init is fine for now
     if(!isGameOver) init();
 });
 init();
